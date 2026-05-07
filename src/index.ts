@@ -66,6 +66,11 @@ export interface CognitoAuthConfig {
   /** PKCE state TTL in seconds. Defaults to 10 minutes. */
   pkceTtlSeconds?: number;
   /**
+   * Path to redirect to after a sign-in or callback error.
+   * Defaults to "/auth/signin".
+   */
+  authErrorRedirectPath?: string;
+  /**
    * Path to redirect to after a successful sign-in. Defaults to "/".
    */
   signInRedirectPath?: string;
@@ -126,6 +131,10 @@ interface CookieScope {
   sameSite: CookieSameSite;
   secure: boolean;
 }
+
+type AuthFlowStage = "signin" | "callback";
+
+type AuthErrorCode = "auth_failed" | "login_timeout";
 
 // ─── Internal types ───────────────────────────────────────────────────────────
 
@@ -197,6 +206,7 @@ export function createCognitoAuth(config: CognitoAuthConfig) {
     cookieSecure = process.env.NODE_ENV === "production",
     sessionTtlSeconds = 8 * 60 * 60,
     pkceTtlSeconds = 10 * 60,
+    authErrorRedirectPath = "/auth/signin",
     signInRedirectPath = "/",
     cognitoDomain,
     logoutUri,
@@ -363,6 +373,20 @@ export function createCognitoAuth(config: CognitoAuthConfig) {
     return clearSessionCookie({ name: cookieName, ...cookieScope });
   }
 
+  function classifyAuthError(stage: AuthFlowStage, error: unknown): AuthErrorCode {
+    if (stage === "callback" && error instanceof Error && error.message === "Invalid or expired OAuth state") {
+      return "login_timeout";
+    }
+
+    return "auth_failed";
+  }
+
+  function buildAuthErrorRedirect(stage: AuthFlowStage, error: unknown): URL {
+    const dest = new URL(authErrorRedirectPath, appUrl);
+    dest.searchParams.set("error", classifyAuthError(stage, error));
+    return dest;
+  }
+
   // ─── Next.js App Router handlers ───────────────────────────────────────
 
   type Ctx = { params: Promise<{ path: string[] }> };
@@ -377,7 +401,7 @@ export function createCognitoAuth(config: CognitoAuthConfig) {
           return NextResponse.redirect(await beginSignIn());
         } catch (err) {
           console.error("[oidc-auth] signin error:", err);
-          return NextResponse.redirect(`${appUrl}/auth/signin?error=auth_failed`);
+          return NextResponse.redirect(buildAuthErrorRedirect("signin", err));
         }
       }
       case "callback": {
@@ -390,9 +414,7 @@ export function createCognitoAuth(config: CognitoAuthConfig) {
           return res;
         } catch (err) {
           console.error("[oidc-auth] callback error:", err);
-          const dest = new URL("/auth/signin", appUrl);
-          dest.searchParams.set("error", "auth_failed");
-          return NextResponse.redirect(dest);
+          return NextResponse.redirect(buildAuthErrorRedirect("callback", err));
         }
       }
       case "session": {
