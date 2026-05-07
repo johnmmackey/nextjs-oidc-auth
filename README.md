@@ -7,6 +7,8 @@ Cognito OIDC authentication for Next.js App Router. Provides a plug-and-play rou
 - PKCE + nonce sign-in via the Cognito hosted UI
 - Server-side sessions stored in any `KVStore` implementation (Redis, DynamoDB, etc.)
 - Automatic access-token refresh when within 5 minutes of expiry
+- Configurable auth failure redirects with stable error codes for expired login attempts and general auth failures
+- Optional `onSignIn` hook for user provisioning or post-login side effects
 - Optional Cognito SSO logout (clears both the app session and the Cognito session)
 - Built-in in-memory store for local development (safe across Next.js HMR reloads)
 - Debug logging via `debug: true` or `OIDC_DEBUG=1`
@@ -48,10 +50,17 @@ This single route handles all of the following paths automatically:
 | Path | Description |
 |---|---|
 | `GET /api/auth/signin` | Starts the OIDC flow — redirects to Cognito |
-| `GET /api/auth/callback` | Handles the authorization code callback, sets session cookie |
+| `GET /api/auth/callback` | Handles the authorization code callback, sets the session cookie, then redirects to `signInRedirectPath` |
 | `GET /api/auth/session` | Returns `{ sub, email, givenName, familyName }` for the current session (401 if unauthenticated) |
 | `GET /api/auth/signout` | Clears the session cookie and redirects (to Cognito logout if `cognitoDomain` is set) |
 | `POST /api/auth/signout` | Clears the session cookie (204 No Content) — useful for client-side sign-out |
+
+Auth failures during `signin` or `callback` redirect to `authErrorRedirectPath` with one of these query params:
+
+| Query value | Meaning |
+|---|---|
+| `error=login_timeout` | The OAuth `state` was missing or expired before the callback completed |
+| `error=auth_failed` | Any other sign-in or callback failure |
 
 ### 2. Register the callback URL in Cognito
 
@@ -70,11 +79,13 @@ const { getSession } = createCognitoAuth({ /* same config */ });
 
 export default async function ProtectedPage() {
   const session = await getSession(await headers());
-  if (!session) redirect("/auth/signin");
+  if (!session) redirect("/api/auth/signin");
 
   return <div>Hello, {session.givenName}!</div>;
 }
 ```
+
+If you want a branded sign-in page at `/auth/signin`, have that page link or redirect to `/api/auth/signin`. The library only creates the `/api/auth/*` endpoints.
 
 `getSession` returns a `SessionData` object or `null`:
 
@@ -109,11 +120,64 @@ interface SessionData {
 | `cookieSecure` | `boolean` | `NODE_ENV === "production"` | Secure attribute for the session cookie |
 | `sessionTtlSeconds` | `number` | `28800` (8 h) | Session lifetime in seconds |
 | `pkceTtlSeconds` | `number` | `600` (10 min) | PKCE state lifetime in seconds |
+| `authErrorRedirectPath` | `string` | `"/auth/signin"` | App route to redirect to when sign-in or callback fails. Receives `?error=auth_failed` or `?error=login_timeout` |
 | `signInRedirectPath` | `string` | `"/"` | Where to redirect after successful sign-in |
 | `cognitoDomain` | `string` | — | Cognito hosted UI domain (e.g. `my-app.auth.us-east-1.amazoncognito.com`). When set, sign-out redirects to Cognito's logout endpoint |
 | `logoutUri` | `string` | `${appUrl}/auth/signin` | Post-logout redirect URI (must be registered in Cognito) |
 | `scope` | `string` | `"openid email profile"` | OAuth scopes requested during sign-in |
 | `debug` | `boolean` | `false` | Enable `[oidc-auth]` checkpoint logging to stdout |
+| `onSignIn` | `(session: SessionData) => Promise<void> \| void` | — | Runs once after the session is written, before the browser is redirected back to the app |
+
+### Handling auth errors in your app
+
+Because auth failures redirect to an app route rather than returning raw JSON, you can render user-friendly states on your own sign-in page:
+
+```tsx
+import Link from "next/link";
+
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const { error } = await searchParams;
+
+  return (
+    <main>
+      {error === "login_timeout" && (
+        <p>Your sign-in attempt expired. Please try again.</p>
+      )}
+      {error === "auth_failed" && (
+        <p>Sign-in failed. Please try again.</p>
+      )}
+
+      <Link href="/api/auth/signin">Continue with Cognito</Link>
+    </main>
+  );
+}
+```
+
+Set `authErrorRedirectPath` if your sign-in page lives somewhere other than `/auth/signin`.
+
+### Post-login provisioning hook
+
+Use `onSignIn` for one-time work that should happen immediately after a successful login, such as syncing a user record:
+
+```ts
+createCognitoAuth({
+  // ...
+  onSignIn: async (session) => {
+    await ensureUserExists({
+      subject: session.sub,
+      email: session.email,
+      givenName: session.givenName,
+      familyName: session.familyName,
+    });
+  },
+});
+```
+
+If `onSignIn` throws, sign-in is treated as failed and the browser is redirected to `authErrorRedirectPath`.
 
 ### Cookie scoping and shared sessions
 

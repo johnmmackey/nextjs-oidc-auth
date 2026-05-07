@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-05-06
+
+### Changed
+- docs updated
+
+## [0.6.0] - 2026-05-06
+
+### Added
+
+- `authErrorRedirectPath` so sign-in and callback failures can redirect to an app route with `error=auth_failed` or `error=login_timeout`
+- `onSignIn` hook for post-login provisioning after the session is persisted
+
+### Changed
+
+- clarified README guidance around `/api/auth/signin` versus an app-owned sign-in page such as `/auth/signin`
+
 ## [0.5.0] - 2026-03-31
 
 ### Added
