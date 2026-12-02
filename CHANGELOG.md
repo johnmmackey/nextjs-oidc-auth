@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-02
+
+### Changed
+
+- Rebuilt on `@johnmmackey/oidc-core` (this repo is now a monorepo; the
+  adapter lives in `packages/nextjs-oidc-auth`). All OIDC protocol work —
+  discovery, PKCE, token exchange/refresh, JWKS ID-token verification,
+  URL building — is delegated to the core; the `openid-client` dependency
+  is removed.
+- Sign-out now always redirects to the provider's discovered
+  `end_session_endpoint`, terminating the Cognito SSO session without any
+  domain configuration.
+
+### Deprecated
+
+- `cognitoDomain` config option: still accepted so existing configs keep
+  working, but ignored. Remove it (and the `COGNITO_DOMAIN` env var) at
+  your convenience; logout behaviour does not depend on it.
+
 ## [0.6.1] - 2026-05-06
 
 ### Changed
