@@ -18,8 +18,8 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "tsup src/index.ts --format cjs,esm --dts --external server-only --external next",
+    "dev": "tsup src/index.ts --format cjs,esm --dts --watch --external server-only --external next",
     "test": "npm run build && node --test test/**/*.test.cjs",
     "prepublishOnly": "npm run build"
   },
