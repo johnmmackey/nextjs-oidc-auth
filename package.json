@@ -1,6 +1,9 @@
 {
   "name": "@johnmmackey/nextjs-oidc-auth",
   "version": "0.5.0",
+  "workspaces": [
+    "packages/*"
+  ],
   "description": "Cognito OIDC auth handler for Next.js App Router",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
