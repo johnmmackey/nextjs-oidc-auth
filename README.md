@@ -1,6 +1,6 @@
 # @johnmmackey/nextjs-oidc-auth
 
-Cognito OIDC authentication for Next.js App Router. Provides a plug-and-play route handler factory covering the full sign-in / sign-out / session lifecycle using PKCE + nonce via [`openid-client`](https://github.com/panva/node-openid-client).
+Cognito OIDC authentication for Next.js App Router. Provides a plug-and-play route handler factory covering the full sign-in / sign-out / session lifecycle using PKCE + nonce via [`@johnmmackey/oidc-core`](packages/oidc-core) (since 0.7.0; previously `openid-client`).
 
 ## Features
 
@@ -9,7 +9,7 @@ Cognito OIDC authentication for Next.js App Router. Provides a plug-and-play rou
 - Automatic access-token refresh when within 5 minutes of expiry
 - Configurable auth failure redirects with stable error codes for expired login attempts and general auth failures
 - Optional `onSignIn` hook for user provisioning or post-login side effects
-- Optional Cognito SSO logout (clears both the app session and the Cognito session)
+- Cognito SSO logout via the discovered `end_session_endpoint` (clears both the app session and the Cognito session) — no domain configuration required
 - Built-in in-memory store for local development (safe across Next.js HMR reloads)
 - Debug logging via `debug: true` or `OIDC_DEBUG=1`
 
@@ -52,7 +52,7 @@ This single route handles all of the following paths automatically:
 | `GET /api/auth/signin` | Starts the OIDC flow — redirects to Cognito |
 | `GET /api/auth/callback` | Handles the authorization code callback, sets the session cookie, then redirects to `signInRedirectPath` |
 | `GET /api/auth/session` | Returns `{ sub, email, givenName, familyName }` for the current session (401 if unauthenticated) |
-| `GET /api/auth/signout` | Clears the session cookie and redirects (to Cognito logout if `cognitoDomain` is set) |
+| `GET /api/auth/signout` | Clears the session cookie and redirects to Cognito's discovered logout endpoint |
 | `POST /api/auth/signout` | Clears the session cookie (204 No Content) — useful for client-side sign-out |
 
 Auth failures during `signin` or `callback` redirect to `authErrorRedirectPath` with one of these query params:
@@ -122,7 +122,7 @@ interface SessionData {
 | `pkceTtlSeconds` | `number` | `600` (10 min) | PKCE state lifetime in seconds |
 | `authErrorRedirectPath` | `string` | `"/auth/signin"` | App route to redirect to when sign-in or callback fails. Receives `?error=auth_failed` or `?error=login_timeout` |
 | `signInRedirectPath` | `string` | `"/"` | Where to redirect after successful sign-in |
-| `cognitoDomain` | `string` | — | Cognito hosted UI domain (e.g. `my-app.auth.us-east-1.amazoncognito.com`). When set, sign-out redirects to Cognito's logout endpoint |
+| `cognitoDomain` | `string` | — | **Deprecated — ignored since 0.7.0.** Sign-out is built from the discovery document's `end_session_endpoint`; this option is accepted for backward compatibility only and can be removed |
 | `logoutUri` | `string` | `${appUrl}/auth/signin` | Post-logout redirect URI (must be registered in Cognito) |
 | `scope` | `string` | `"openid email profile"` | OAuth scopes requested during sign-in |
 | `debug` | `boolean` | `false` | Enable `[oidc-auth]` checkpoint logging to stdout |
@@ -203,6 +203,13 @@ Notes:
 
 ### Migration notes
 
+**0.7.0:** No code changes are required for existing consumers. The
+adapter now runs on `@johnmmackey/oidc-core`; the `cognitoDomain` option
+(and the `COGNITO_DOMAIN` env var behind it) is deprecated and ignored —
+you can delete both. Sign-out now always terminates the Cognito session
+via the discovered logout endpoint, including in apps that never set
+`cognitoDomain`.
+
 No code changes are required for existing consumers.
 
 - If you omit the new cookie options, behavior stays the same: host-only cookie, `Path=/`, `SameSite=lax`, and `Secure` enabled automatically in production only.
@@ -261,18 +268,27 @@ You can pass the same store for both `sessionStore` and `pkceStore` to avoid mai
 
 ## Cognito SSO logout
 
-To also terminate the Cognito SSO session on sign-out, provide `cognitoDomain`:
+Sign-out always terminates the Cognito SSO session as well as the app
+session. Since 0.7.0 the logout URL is built from the provider's OIDC
+discovery document (`end_session_endpoint`), so it follows the pool's
+actual domain — custom or prefix — with no configuration:
+
+`GET /api/auth/signout` redirects to  
+`https://<discovered-domain>/logout?client_id=<clientId>&logout_uri=<logoutUri>`.
+
+Set `logoutUri` if the post-logout destination differs from the default
+`${appUrl}/auth/signin` (it must be in the Cognito app client's allowed
+sign-out URLs):
 
 ```ts
 createCognitoAuth({
   // ...
-  cognitoDomain: "my-app.auth.us-east-1.amazoncognito.com",
-  logoutUri: "https://myapp.example.com/auth/signin", // must be in Cognito allowed sign-out URLs
+  logoutUri: "https://myapp.example.com/auth/signin",
 });
 ```
 
-`GET /api/auth/signout` will redirect to  
-`https://<cognitoDomain>/logout?client_id=<clientId>&logout_uri=<logoutUri>`.
+The pre-0.7.0 `cognitoDomain` option is deprecated and ignored; leaving it
+in your config is harmless, and removing it changes nothing.
 
 ## Debug logging
 
