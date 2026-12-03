@@ -58,7 +58,8 @@ export interface BuildPasskeyAddUrlOptions {
 
 /**
  * A framework-agnostic OIDC client. All endpoints come from the provider's
- * discovery document, fetched once and cached per client instance.
+ * discovery document, fetched once and cached per client instance (a failed
+ * fetch is not cached; the next call retries).
  */
 export interface OidcClient {
   /** The (cached) discovery metadata for this client's issuer. */
@@ -106,11 +107,18 @@ export function createOidcClient(config: OidcClientConfig): OidcClient {
   };
 
   // One discovery fetch per client instance; the promise is cached so
-  // concurrent callers share it.
+  // concurrent callers share it. A rejected promise is NOT cached: the
+  // cache is cleared (if it still holds that same promise) so a transient
+  // failure does not disable discovery for the life of the instance —
+  // the next call retries the fetch. Successful results stay cached.
   let discoveryPromise: Promise<OidcDiscoveryMetadata> | null = null;
   function getDiscovery(): Promise<OidcDiscoveryMetadata> {
     if (!discoveryPromise) {
-      discoveryPromise = fetchDiscoveryMetadata(issuer, fetchFn);
+      const promise = fetchDiscoveryMetadata(issuer, fetchFn);
+      discoveryPromise = promise;
+      promise.catch(() => {
+        if (discoveryPromise === promise) discoveryPromise = null;
+      });
     }
     return discoveryPromise;
   }

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-02
+
+### Fixed
+
+- The sign-out fallback is no longer silent: when the provider logout URL
+  cannot be built (for example because discovery is unreachable), sign-out
+  still falls back to the plain post-logout redirect, but now also emits an
+  unconditional `console.error` noting that the provider session may remain
+  active.
+
+## [@johnmmackey/oidc-core 0.1.1] - 2026-12-02
+
+### Fixed
+
+- A failed discovery fetch is no longer cached for the life of the client
+  instance: when the cached discovery promise rejects, the cache is
+  cleared, so the next call retries the fetch. Successful discovery
+  results remain cached as before.
+
 ## [0.7.0] - 2026-12-02
 
 ### Changed
