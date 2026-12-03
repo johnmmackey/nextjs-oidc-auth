@@ -458,6 +458,10 @@ export function createCognitoAuth(config: CognitoAuthConfig) {
           ).toString();
         } catch (err) {
           log("signout: could not build logout URL, falling back: %s", String(err));
+          console.error(
+            "[oidc-auth] signout: could not build provider logout URL; provider session may remain active:",
+            err,
+          );
           dest = postLogoutRedirect;
         }
         log("signout: redirecting to %s", dest);

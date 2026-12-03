@@ -96,6 +96,46 @@ test("discovery is fetched once and cached across calls", async () => {
   assert.equal(discoveryCalls.length, 1);
 });
 
+test("a failed discovery fetch is not cached — the next call retries", async () => {
+  let discoveryAttempts = 0;
+  const fetchMock = async (url) => {
+    const href = String(url);
+    if (href === DISCOVERY_URL) {
+      discoveryAttempts += 1;
+      if (discoveryAttempts === 1) {
+        throw new Error("transient network failure");
+      }
+      return jsonResponse(DISCOVERY);
+    }
+    throw new Error(`Unexpected fetch: ${href}`);
+  };
+  const { createOidcClient } = await loadCore();
+  const client = createOidcClient({
+    issuer: ISSUER,
+    clientId: "test-client",
+    redirectUri: "https://app.example.com/api/auth/callback",
+    fetch: fetchMock,
+  });
+
+  // The first operation rejects because discovery itself failed...
+  await assert.rejects(
+    client.buildAuthorizationUrl({ state: "s", codeChallenge: "c" }),
+  );
+
+  // ...but the rejection is not cached: the next operation retries the
+  // fetch and succeeds.
+  const url = await client.buildAuthorizationUrl({
+    state: "s",
+    codeChallenge: "c",
+  });
+  assert.equal(url.origin + url.pathname, DISCOVERY.authorization_endpoint);
+  assert.equal(discoveryAttempts, 2);
+
+  // The successful result is cached as before: no third fetch.
+  await client.getDiscovery();
+  assert.equal(discoveryAttempts, 2);
+});
+
 test("authorization URL carries all required params including the S256 challenge", async () => {
   const mock = makeMockFetch();
   const client = await makeClient(mock);
